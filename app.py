@@ -42,9 +42,9 @@ import urllib.request
 
 from flask import Flask, jsonify, request
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
-SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
-ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "")
+SUPABASE_URL = os.environ.get("https://shelest-afk.vercel.app/", "")
+SUPABASE_KEY = os.environ.get("shelest-afk.vercel.app", "")
+ADMIN_SECRET = os.environ.get("shelest-afk.vercel.app", "")
 
 app = Flask(__name__)
 

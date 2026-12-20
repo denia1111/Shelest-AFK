@@ -165,3 +165,17 @@ def check():
 @app.get("/")
 def index():
     return jsonify(ok=True, service="Shelest AFK license server")
+
+
+@app.get("/debug-env")
+def debug_env():
+    """ВРЕМЕННЫЙ маршрут для отладки переменных окружения - не показывает
+    сами значения, только видит ли их сервер и их длину. Удалите этот
+    маршрут (или весь файл app.py замените на версию без него), когда
+    разберётесь с проблемой - не стоит оставлять его в рабочем проекте."""
+    return jsonify(
+        admin_secret_set=bool(ADMIN_SECRET),
+        admin_secret_length=len(ADMIN_SECRET),
+        supabase_url_set=bool(SUPABASE_URL),
+        supabase_key_set=bool(SUPABASE_KEY),
+    )

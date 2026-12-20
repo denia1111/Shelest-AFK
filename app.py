@@ -102,8 +102,10 @@ def revoke():
     if not ADMIN_SECRET or data.get("admin_secret") != ADMIN_SECRET:
         return jsonify(ok=False, error="forbidden"), 403
     key = (data.get("key") or "").strip().upper()
-    sb("PATCH", "licenses?key=eq.%s" % key, {"revoked": True})
-    return jsonify(ok=True)
+    rows = sb("PATCH", "licenses?key=eq.%s" % key, {"revoked": True})
+    if not rows:
+        return jsonify(ok=False, error="invalid")  # такого ключа нет в базе
+    return jsonify(ok=True, changed=len(rows))
 
 
 @app.post("/unbind")
@@ -114,8 +116,19 @@ def unbind():
     if not ADMIN_SECRET or data.get("admin_secret") != ADMIN_SECRET:
         return jsonify(ok=False, error="forbidden"), 403
     key = (data.get("key") or "").strip().upper()
-    sb("PATCH", "licenses?key=eq.%s" % key, {"hwid": None})
-    return jsonify(ok=True)
+    rows = sb("PATCH", "licenses?key=eq.%s" % key, {"hwid": None})
+    if not rows:
+        return jsonify(ok=False, error="invalid")
+    return jsonify(ok=True, changed=len(rows))
+
+
+@app.post("/list")
+def list_keys():
+    data = request.get_json(force=True, silent=True) or {}
+    if not ADMIN_SECRET or data.get("admin_secret") != ADMIN_SECRET:
+        return jsonify(ok=False, error="forbidden"), 403
+    rows = sb("GET", "licenses?order=created.desc")
+    return jsonify(ok=True, keys=rows)
 
 
 @app.post("/activate")

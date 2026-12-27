@@ -38,6 +38,9 @@
    три переменные (SUPABASE_URL, SUPABASE_KEY, ADMIN_SECRET). Так секреты
    не попадают в GitHub и видны только самому серверу.
 
+5. Для уведомлений в Telegram добавьте там же переменную BOT_TOKEN: тот же
+   токен, что в secrets.env у бота. Без неё всё остальное работает как раньше.
+
 ====================================================================
 """
 import hashlib
@@ -56,6 +59,7 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
 ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "")
 
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()  # для уведомлений
 SIGN_KEY = os.environ.get("SIGN_KEY", "")  # закрытый ключ подписи из make_keys.py
 
 MAX_BATCH = 500  # сколько ключей можно создать одним запросом
@@ -258,6 +262,63 @@ def check():
     if time.time() > row["expiry"]:
         return jsonify(ok=False, error="expired")
     return granted("/check", data, key, hwid, row["expiry"])
+
+
+def tg_chat(code):
+    """Код из бота: "<id чата>-<подпись>". Подделать его для чужого чата без токена нельзя."""
+    m = re.fullmatch(r"(\d{1,20})-([0-9a-f]{20})", str(code or "").strip().lower())
+    if not m:
+        return 0
+    good = hmac.new(BOT_TOKEN.encode(), b"notify:" + m[1].encode(), hashlib.sha256).hexdigest()[:20]
+    return int(m[1]) if hmac.compare_digest(good, m[2]) else 0
+
+
+def tg_send(chat, text):
+    """Пустая строка, если отправлено, иначе код ошибки для программы."""
+    req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % BOT_TOKEN,
+                                 json.dumps({"chat_id": chat, "text": text, "parse_mode": "HTML"}).encode(),
+                                 {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=6):
+            return ""
+    except urllib.error.HTTPError as e:
+        app.logger.error("telegram: %s", e.code)
+        return "tg_blocked" if e.code in (400, 403) else "tg_off" if e.code in (401, 404) else "network"
+    except OSError:
+        return "network"
+
+
+def amount(data, name):
+    try:
+        return "{:,}".format(max(0, min(10 ** 12, int(data.get(name) or 0)))).replace(",", " ")
+    except (TypeError, ValueError, OverflowError):
+        return "0"
+
+
+@app.post("/notify")
+def notify():
+    """Сообщение о сборе. Текст составляет сервер: программа присылает только числа."""
+    data = body()
+    if not BOT_TOKEN:
+        return jsonify(ok=False, error="tg_off")
+    chat = tg_chat(data.get("code"))
+    if not chat:
+        return jsonify(ok=False, error="bad_code")
+    row = find_key(clean_key(data))
+    if row is None or row["revoked"] or row["expiry"] == 0:
+        return jsonify(ok=False, error="invalid")
+    if row["hwid"] != str(data.get("hwid") or "").strip():
+        return jsonify(ok=False, error="device_mismatch")
+    if time.time() > row["expiry"]:
+        return jsonify(ok=False, error="expired")
+    if data.get("kind") == "lap":
+        text = ("🌿 <b>Урожай собран</b>\n\n💰 За круг: <b>+%s</b>\n🪴 Собрано столов: %s\n"
+                "📅 За сегодня: <b>%s</b>\n🔁 Кругов за запуск: %s") % tuple(
+                    amount(data, k) for k in ("earned", "beds", "today", "laps"))
+    else:
+        text = "🔔 Уведомления подключены. Напишу после каждого сбора."
+    err = tg_send(chat, text)
+    return jsonify(ok=False, error=err) if err else jsonify(ok=True)
 
 
 @app.get("/")
